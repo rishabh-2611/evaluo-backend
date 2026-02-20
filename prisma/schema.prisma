@@ -1,0 +1,138 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  EXAMINER
+  STUDENT
+}
+
+enum ExamStatus {
+  DRAFT
+  PUBLISHED
+  CLOSED
+}
+
+enum AttemptStatus {
+  IN_PROGRESS
+  SUBMITTED
+  AUTO_SUBMITTED
+}
+
+enum CorrectOption {
+  A
+  B
+  C
+  D
+}
+
+model Organization {
+  id        String   @id @default(uuid())
+  name      String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users User[]
+  exams Exam[]
+}
+
+model User {
+  id             String   @id @default(uuid())
+  email          String   @unique
+  password       String
+  name           String
+  role           Role
+  organizationId String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization  @relation(fields: [organizationId], references: [id])
+  exams        Exam[]        @relation("ExamCreator")
+  attempts     ExamAttempt[]
+
+  @@index([organizationId])
+}
+
+model Exam {
+  id              String     @id @default(uuid())
+  title           String
+  description     String?
+  status          ExamStatus @default(DRAFT)
+  startTime       DateTime?
+  endTime         DateTime?
+  negativeMarking Boolean    @default(false)
+  negativeMarks   Float      @default(0)
+  organizationId  String
+  creatorId       String
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+
+  organization Organization  @relation(fields: [organizationId], references: [id])
+  creator      User          @relation("ExamCreator", fields: [creatorId], references: [id])
+  questions    Question[]
+  attempts     ExamAttempt[]
+
+  @@index([organizationId])
+}
+
+model Question {
+  id             String        @id @default(uuid())
+  questionText   String
+  optionA        String
+  optionB        String
+  optionC        String
+  optionD        String
+  correctOption  CorrectOption
+  marks          Float
+  examId         String
+  organizationId String
+  createdAt      DateTime      @default(now())
+
+  exam    Exam     @relation(fields: [examId], references: [id], onDelete: Cascade)
+  answers Answer[]
+
+  @@index([examId])
+  @@index([organizationId])
+}
+
+model ExamAttempt {
+  id             String        @id @default(uuid())
+  studentId      String
+  examId         String
+  organizationId String
+  status         AttemptStatus @default(IN_PROGRESS)
+  totalScore     Float?
+  startedAt      DateTime      @default(now())
+  submittedAt    DateTime?
+
+  student User     @relation(fields: [studentId], references: [id])
+  exam    Exam     @relation(fields: [examId], references: [id])
+  answers Answer[]
+
+  @@unique([studentId, examId])
+  @@index([examId])
+  @@index([studentId])
+  @@index([organizationId])
+}
+
+model Answer {
+  id             String         @id @default(uuid())
+  attemptId      String
+  questionId     String
+  selectedOption CorrectOption?
+  isCorrect      Boolean?
+  marksAwarded   Float?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  attempt  ExamAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  question Question    @relation(fields: [questionId], references: [id])
+
+  @@unique([attemptId, questionId])
+}

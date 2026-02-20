@@ -1,0 +1,45 @@
+import { Response } from 'express';
+import { asyncHandler } from '../utils/asyncHandler';
+import * as examService from '../services/exam.service';
+import * as csvService from '../services/csv.service';
+import { AuthenticatedRequest } from '../types';
+import { ApiError } from '../utils/apiError';
+
+export const createExam = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+  const { userId, organizationId } = req.user!;
+  const exam = await examService.createExam(req.body, userId, organizationId);
+  res.status(201).json({ success: true, data: exam });
+});
+
+export const getExams = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+  const { organizationId } = req.user!;
+  const exams = await examService.getExams(organizationId);
+  res.status(200).json({ success: true, data: exams });
+});
+
+export const publishExam = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+  const { organizationId } = req.user!;
+  const exam = await examService.publishExam(req.params.id, organizationId);
+  res.status(200).json({ success: true, data: exam });
+});
+
+export const uploadCSV = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+  if (!req.file) {
+    throw new ApiError(400, 'A CSV file is required (field name: "file")');
+  }
+  const { organizationId } = req.user!;
+  const result = await csvService.processCSV(req.file.buffer, req.params.id, organizationId);
+  res.status(200).json({ success: true, data: result });
+});
+
+export const getAvailableExams = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+  const { organizationId } = req.user!;
+  const exams = await examService.getAvailableExams(organizationId);
+  res.status(200).json({ success: true, data: exams });
+});
+
+export const getExamResults = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+  const { organizationId } = req.user!;
+  const results = await examService.getExamResults(req.params.id, organizationId);
+  res.status(200).json({ success: true, data: results });
+});
