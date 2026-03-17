@@ -15,7 +15,18 @@ export const findAttemptWithDetails = (id: string) => {
   return prisma.examAttempt.findUnique({
     where: { id },
     include: {
-      exam: { select: { id: true, title: true, negativeMarking: true, negativeMarks: true } },
+      exam: {
+        select: {
+          id: true,
+          title: true,
+          passingScore: true,
+          negativeMarking: true,
+          negativeMarks: true,
+          // all questions to calculate totalPoints
+          questions: { select: { id: true, marks: true } },
+        },
+      },
+      student: { select: { id: true, name: true } },
       answers: {
         include: {
           question: {
@@ -27,6 +38,7 @@ export const findAttemptWithDetails = (id: string) => {
               optionC: true,
               optionD: true,
               correctOption: true,
+              explanation: true,
               marks: true,
             },
           },
@@ -70,6 +82,25 @@ export const findAttemptsByExam = (examId: string, organizationId: string) => {
     where: { examId, organizationId },
     include: {
       student: { select: { id: true, name: true, email: true } },
+      answers: {
+        select: {
+          isCorrect: true,
+          marksAwarded: true,
+          selectedOption: true,
+          question: {
+            select: {
+              id: true,
+              questionText: true,
+              optionA: true,
+              optionB: true,
+              optionC: true,
+              optionD: true,
+              correctOption: true,
+              marks: true,
+            },
+          },
+        },
+      },
     },
     orderBy: { startedAt: 'desc' },
   });

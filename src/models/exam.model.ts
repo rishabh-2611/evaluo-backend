@@ -7,6 +7,8 @@ export interface ExamModel {
   status: ExamStatus;
   startTime: Date | null;
   endTime: Date | null;
+  durationMinutes: number | null;
+  passingScore: number | null;
   negativeMarking: boolean;
   negativeMarks: number;
   organizationId: string;

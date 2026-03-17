@@ -14,7 +14,7 @@ export const createUser = (data: {
   password: string;
   name: string;
   role: Role;
-  organizationId: string;
+  organizationId?: string | null;
 }) => {
   return prisma.user.create({ data });
 };
@@ -36,6 +36,22 @@ export const findUsersByOrganization = (organizationId: string) => {
       name: true,
       role: true,
       organizationId: true,
+      createdAt: true,
+      updatedAt: true,
+    },
+    orderBy: { createdAt: 'desc' },
+  });
+};
+
+export const findAllUsers = () => {
+  return prisma.user.findMany({
+    select: {
+      id: true,
+      email: true,
+      name: true,
+      role: true,
+      organizationId: true,
+      organization: { select: { id: true, name: true } },
       createdAt: true,
       updatedAt: true,
     },

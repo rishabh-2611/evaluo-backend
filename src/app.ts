@@ -12,8 +12,23 @@ const app = express();
 // Security headers
 app.use(helmet());
 
-// CORS – tighten origin in production via env
-app.use(cors());
+// CORS – credentials mode requires an explicit origin (no wildcard)
+app.use(
+  cors({
+    origin: (origin, callback) => {
+      const allowed = env.CORS_ORIGIN.split(',').map((o) => o.trim());
+      // Allow server-to-server calls (no Origin header) and listed origins
+      if (!origin || allowed.includes(origin)) {
+        callback(null, true);
+      } else {
+        callback(new Error(`CORS: origin '${origin}' is not allowed`));
+      }
+    },
+    credentials: true,
+    methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
+  })
+);
 
 app.use(compression());
 app.use(express.json());

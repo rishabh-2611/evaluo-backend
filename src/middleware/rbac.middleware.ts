@@ -9,6 +9,11 @@ export const authorize = (...roles: Role[]) => {
       return next(new ApiError(401, 'Not authenticated'));
     }
 
+    // SUPER_ADMIN bypasses all role restrictions
+    if (req.user.role === Role.SUPER_ADMIN) {
+      return next();
+    }
+
     if (!roles.includes(req.user.role)) {
       return next(new ApiError(403, 'Insufficient permissions for this action'));
     }

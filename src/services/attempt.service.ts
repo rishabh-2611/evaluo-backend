@@ -39,10 +39,12 @@ export const startExam = async (
 export const saveAnswer = async (
   attemptId: string,
   input: SaveAnswerInput,
-  studentId: string
+  studentId: string,
+  organizationId: string
 ) => {
   const attempt = await attemptRepository.findAttemptById(attemptId);
-  if (!attempt) {
+  if (!attempt || attempt.organizationId !== organizationId) {
+    // Return 404 regardless — do not reveal that the attempt exists in another org
     throw new ApiError(404, 'Attempt not found');
   }
 
@@ -61,9 +63,13 @@ export const saveAnswer = async (
   });
 };
 
-export const submitExam = async (attemptId: string, studentId: string) => {
+export const submitExam = async (
+  attemptId: string,
+  studentId: string,
+  organizationId: string
+) => {
   const attempt = await attemptRepository.findAttemptById(attemptId);
-  if (!attempt) {
+  if (!attempt || attempt.organizationId !== organizationId) {
     throw new ApiError(404, 'Attempt not found');
   }
 
@@ -131,5 +137,42 @@ export const getAttemptResult = async (
     throw new ApiError(400, 'Exam has not been submitted yet');
   }
 
-  return attempt;
+  const totalPoints = attempt.exam.questions.reduce((s, q) => s + q.marks, 0);
+  const score = attempt.totalScore ?? 0;
+  const totalQuestionCount = attempt.exam.questions.length;
+  const answeredCount = attempt.answers.length;
+  const correctCount = attempt.answers.filter((a) => a.isCorrect === true).length;
+  const skippedCount = totalQuestionCount - answeredCount; // never answered
+  const wrongCount = answeredCount - correctCount;
+  const accuracyPercentage = totalPoints > 0 ? Math.max(0, (score / totalPoints) * 100) : 0;
+  const passingScore = attempt.exam.passingScore ?? 0;
+  const passed = accuracyPercentage >= passingScore;
+
+  const questionResults = attempt.answers.map((a) => ({
+    questionId: a.questionId,
+    questionText: a.question.questionText,
+    selectedOptionId: a.selectedOption as string | null,
+    correctOptionId: a.question.correctOption as string,
+    explanation: a.question.explanation ?? null,
+    isCorrect: a.isCorrect ?? false,
+    points: a.marksAwarded ?? 0,
+  }));
+
+  return {
+    id: attempt.id,
+    attemptId: attempt.id,
+    examId: attempt.examId,
+    examTitle: attempt.exam.title,
+    userId: attempt.studentId,
+    userName: attempt.student.name,
+    totalScore: score,
+    totalPoints,
+    correctCount,
+    wrongCount,
+    skippedCount,
+    accuracyPercentage,
+    passed,
+    completedAt: attempt.submittedAt!.toISOString(),
+    questionResults,
+  };
 };

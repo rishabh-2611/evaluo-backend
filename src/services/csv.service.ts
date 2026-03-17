@@ -40,6 +40,7 @@ export const processCSV = async (
     'option_d',
     'correct_option',
     'marks',
+    // 'explanation' is optional — no validation needed
   ];
 
   for (const col of required) {
@@ -55,6 +56,7 @@ export const processCSV = async (
     optionC: string;
     optionD: string;
     correctOption: CorrectOption;
+    explanation?: string;
     marks: number;
     examId: string;
     organizationId: string;
@@ -108,6 +110,7 @@ export const processCSV = async (
       optionC: row['option_c'],
       optionD: row['option_d'],
       correctOption: correctOption as CorrectOption,
+      explanation: row['explanation'] || undefined,
       marks,
       examId,
       organizationId,

@@ -5,8 +5,9 @@ import * as examController from '../controllers/exam.controller';
 import * as attemptController from '../controllers/attempt.controller';
 import { authenticate } from '../middleware/auth.middleware';
 import { authorize } from '../middleware/rbac.middleware';
+import { requireOrganizationContext } from '../middleware/org.middleware';
 import { validate } from '../middleware/validate.middleware';
-import { createExamSchema } from '../schemas/exam.schema';
+import { createExamSchema, updateExamSchema } from '../schemas/exam.schema';
 import { ApiError } from '../utils/apiError';
 
 const router = Router();
@@ -23,6 +24,7 @@ const upload = multer({
 });
 
 router.use(authenticate);
+router.use(requireOrganizationContext);
 
 // Static routes MUST be registered before dynamic /:id routes
 router.get('/available', authorize(Role.STUDENT), examController.getAvailableExams);
@@ -30,6 +32,11 @@ router.get('/available', authorize(Role.STUDENT), examController.getAvailableExa
 router.post('/', authorize(Role.EXAMINER), validate(createExamSchema), examController.createExam);
 router.get('/', authorize(Role.EXAMINER, Role.ADMIN), examController.getExams);
 
+// Single exam with questions — accessible to all authenticated roles
+router.get('/:id', examController.getExam);
+
+router.patch('/:id', authorize(Role.EXAMINER), validate(updateExamSchema), examController.updateExam);
+router.delete('/:id', authorize(Role.EXAMINER), examController.deleteExam);
 router.patch('/:id/publish', authorize(Role.EXAMINER), examController.publishExam);
 router.post(
   '/:id/upload-csv',

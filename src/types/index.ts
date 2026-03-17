@@ -3,7 +3,7 @@ import { Request } from 'express';
 
 export interface JwtPayload {
   userId: string;
-  organizationId: string;
+  organizationId: string | null;
   role: Role;
 }
 
