@@ -33,6 +33,13 @@ enum CorrectOption {
   D
 }
 
+enum QuestionType {
+  MCQ
+  NAT
+  TRUE_FALSE
+  MSQ
+}
+
 enum InviteStatus {
   PENDING
   ACCEPTED
@@ -100,12 +107,16 @@ model Exam {
 
 model Question {
   id             String        @id @default(uuid())
+  questionType   QuestionType  @default(MCQ)
   questionText   String
-  optionA        String
-  optionB        String
-  optionC        String
-  optionD        String
-  correctOption  CorrectOption
+  optionA        String?
+  optionB        String?
+  optionC        String?
+  optionD        String?
+  correctOption  CorrectOption?
+  correctOptions CorrectOption[] @default([])
+  natAnswer      String?
+  correctBoolean Boolean?
   explanation    String?
   marks          Float
   examId         String?
@@ -145,6 +156,9 @@ model Answer {
   attemptId      String
   questionId     String
   selectedOption CorrectOption?
+  selectedOptions CorrectOption[] @default([])
+  selectedText   String?
+  selectedBoolean Boolean?
   isCorrect      Boolean?
   marksAwarded   Float?
   createdAt      DateTime       @default(now())

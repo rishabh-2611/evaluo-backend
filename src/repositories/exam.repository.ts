@@ -1,5 +1,6 @@
 import prisma from '../prisma/client';
-import { ExamStatus } from '@prisma/client';
+import { ExamStatus, Prisma } from '@prisma/client';
+import { QueryBuilderResult } from '../middleware/queryBuilder';
 
 export const createExam = (data: {
   title: string;
@@ -20,16 +21,38 @@ export const findExamById = (id: string, organizationId: string) => {
   return prisma.exam.findFirst({ where: { id, organizationId } });
 };
 
-export const findExamsByOrganization = (organizationId: string) => {
-  return prisma.exam.findMany({
-    where: { organizationId },
+export const findExamsByOrganization = async (
+  organizationId: string,
+  options?: QueryBuilderResult
+) => {
+  const where: Prisma.ExamWhereInput = {
+    organizationId,
+    ...(options?.where as Prisma.ExamWhereInput),
+  };
+
+  const findManyArgs: Prisma.ExamFindManyArgs = {
+    where,
     include: {
       creator: { select: { id: true, name: true, email: true } },
       questions: { select: { marks: true } },
       _count: { select: { questions: true, attempts: true } },
     },
-    orderBy: { createdAt: 'desc' },
-  });
+    orderBy:
+      options?.orderBy && options.orderBy.length > 0
+        ? (options.orderBy as Prisma.ExamOrderByWithRelationInput[])
+        : [{ createdAt: 'desc' }],
+    ...(options?.skip !== undefined ? { skip: options.skip } : {}),
+    ...(options?.take !== undefined ? { take: options.take } : {}),
+    ...(options?.select ? { select: options.select as Prisma.ExamSelect } : {}),
+    ...(options?.include ? { include: options.include as Prisma.ExamInclude } : {}),
+  };
+
+  const [data, total] = await Promise.all([
+    prisma.exam.findMany(findManyArgs),
+    prisma.exam.count({ where }),
+  ]);
+
+  return { data, total };
 };
 
 export const findPublishedExams = (organizationId: string) => {
@@ -56,15 +79,19 @@ export const findExamWithQuestions = (id: string, organizationId: string) => {
       questions: {
         select: {
           id: true,
+          questionType: true,
           questionText: true,
           optionA: true,
           optionB: true,
           optionC: true,
           optionD: true,
           correctOption: true,
+          correctOptions: true,
+          natAnswer: true,
+          correctBoolean: true,
           explanation: true,
           marks: true,
-        },
+        } as any,
         orderBy: { createdAt: 'asc' },
       },
     },

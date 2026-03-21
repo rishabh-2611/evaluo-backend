@@ -3,8 +3,116 @@ import * as attemptRepository from '../repositories/attempt.repository';
 import * as answerRepository from '../repositories/answer.repository';
 import * as examRepository from '../repositories/exam.repository';
 import * as questionRepository from '../repositories/question.repository';
-import { AttemptStatus, ExamStatus } from '@prisma/client';
+import { AttemptStatus, CorrectOption, ExamStatus } from '@prisma/client';
 import { SaveAnswerInput } from '../schemas/answer.schema';
+import { QUESTION_TYPES, type QuestionType } from '../types/question';
+
+const normalizeText = (value: string) => value.trim().toLowerCase();
+
+const isNumeric = (value: string) => !isNaN(Number(value));
+
+const answersEqual = (left: string, right: string) => {
+  const normalizedLeft = left.trim();
+  const normalizedRight = right.trim();
+
+  if (isNumeric(normalizedLeft) && isNumeric(normalizedRight)) {
+    return Number(normalizedLeft) === Number(normalizedRight);
+  }
+
+  return normalizeText(normalizedLeft) === normalizeText(normalizedRight);
+};
+
+const sameOptionSet = (left: CorrectOption[], right: CorrectOption[]) => {
+  if (left.length !== right.length) {
+    return false;
+  }
+  const leftSet = new Set(left);
+  return right.every((option) => leftSet.has(option));
+};
+
+const hasResponse = (answer: {
+  selectedOption: CorrectOption | null;
+  selectedOptions: CorrectOption[];
+  selectedText: string | null;
+  selectedBoolean: boolean | null;
+}) => {
+  return (
+    !!answer.selectedOption ||
+    answer.selectedOptions.length > 0 ||
+    !!answer.selectedText ||
+    answer.selectedBoolean !== null
+  );
+};
+
+type QuestionForValidation = {
+  examId: string | null;
+  questionType: QuestionType;
+};
+
+type QuestionForScoring = {
+  id: string;
+  questionType: QuestionType;
+  correctOption: CorrectOption | null;
+  correctOptions: CorrectOption[];
+  natAnswer: string | null;
+  correctBoolean: boolean | null;
+  marks: number;
+};
+
+type AnswerForScoring = {
+  id: string;
+  questionId: string;
+  selectedOption: CorrectOption | null;
+  selectedOptions: CorrectOption[];
+  selectedText: string | null;
+  selectedBoolean: boolean | null;
+};
+
+const evaluateAnswer = (
+  question: {
+    questionType: QuestionType;
+    correctOption: CorrectOption | null;
+    correctOptions: CorrectOption[];
+    natAnswer: string | null;
+    correctBoolean: boolean | null;
+    marks: number;
+  },
+  answer: {
+    selectedOption: CorrectOption | null;
+    selectedOptions: CorrectOption[];
+    selectedText: string | null;
+    selectedBoolean: boolean | null;
+  },
+  negativeMarking: boolean,
+  negativeMarks: number
+) => {
+  if (!hasResponse(answer)) {
+    return { isAnswered: false, isCorrect: false, marksAwarded: 0 };
+  }
+
+  let isCorrect = false;
+
+  if (question.questionType === QUESTION_TYPES.MCQ) {
+    isCorrect = !!question.correctOption && answer.selectedOption === question.correctOption;
+  } else if (question.questionType === QUESTION_TYPES.MSQ) {
+    isCorrect = sameOptionSet(answer.selectedOptions, question.correctOptions);
+  } else if (question.questionType === QUESTION_TYPES.TRUE_FALSE) {
+    isCorrect =
+      question.correctBoolean !== null &&
+      answer.selectedBoolean !== null &&
+      answer.selectedBoolean === question.correctBoolean;
+  } else {
+    isCorrect =
+      !!question.natAnswer && !!answer.selectedText && answersEqual(answer.selectedText, question.natAnswer);
+  }
+
+  if (isCorrect) {
+    return { isAnswered: true, isCorrect: true, marksAwarded: question.marks };
+  }
+
+  const marksAwarded = negativeMarking ? -negativeMarks : 0;
+  return { isAnswered: true, isCorrect: false, marksAwarded };
+};
 
 export const startExam = async (
   examId: string,
@@ -56,10 +164,39 @@ export const saveAnswer = async (
     throw new ApiError(400, 'Cannot modify answers after submission');
   }
 
+  const question = (await questionRepository.findQuestionById(
+    input.questionId,
+    organizationId
+  )) as QuestionForValidation | null;
+  if (!question || question.examId !== attempt.examId) {
+    throw new ApiError(404, 'Question not found for this attempt');
+  }
+
+  if (question.questionType === QUESTION_TYPES.MCQ) {
+    if (!input.selectedOption) {
+      throw new ApiError(400, 'selectedOption is required for MCQ questions');
+    }
+  } else if (question.questionType === QUESTION_TYPES.MSQ) {
+    if (!input.selectedOptions || input.selectedOptions.length === 0) {
+      throw new ApiError(400, 'selectedOptions is required for MSQ questions');
+    }
+  } else if (question.questionType === QUESTION_TYPES.TRUE_FALSE) {
+    if (input.selectedBoolean === undefined) {
+      throw new ApiError(400, 'selectedBoolean is required for TRUE_FALSE questions');
+    }
+  } else if (!input.selectedText) {
+    throw new ApiError(400, 'selectedText is required for NAT questions');
+  }
+
+  const normalizedText = input.selectedText?.trim();
+
   return answerRepository.upsertAnswer({
     attemptId,
     questionId: input.questionId,
-    selectedOption: input.selectedOption,
+    selectedOption: input.selectedOption ?? null,
+    selectedOptions: input.selectedOptions ?? [],
+    selectedText: normalizedText ? normalizedText : null,
+    selectedBoolean: input.selectedBoolean ?? null,
   });
 };
 
@@ -81,31 +218,46 @@ export const submitExam = async (
     throw new ApiError(400, 'Exam has already been submitted');
   }
 
-  const questions = await questionRepository.findQuestionsByExam(attempt.examId);
-  const answers = attempt.answers;
+  const questions = (await questionRepository.findQuestionsByExam(
+    attempt.examId
+  )) as unknown as QuestionForScoring[];
+  const answers = attempt.answers as unknown as AnswerForScoring[];
   const exam = attempt.exam;
 
   let totalScore = 0;
   const answerUpdates: { id: string; isCorrect: boolean; marksAwarded: number }[] = [];
 
   for (const answer of answers) {
-    if (!answer.selectedOption) continue;
-
     const question = questions.find((q) => q.id === answer.questionId);
     if (!question) continue;
 
-    let marksAwarded = 0;
-    let isCorrect = false;
+    const evaluation = evaluateAnswer(
+      {
+        questionType: question.questionType,
+        correctOption: question.correctOption,
+        correctOptions: question.correctOptions,
+        natAnswer: question.natAnswer,
+        correctBoolean: question.correctBoolean,
+        marks: question.marks,
+      },
+      {
+        selectedOption: answer.selectedOption,
+        selectedOptions: answer.selectedOptions,
+        selectedText: answer.selectedText,
+        selectedBoolean: answer.selectedBoolean,
+      },
+      exam.negativeMarking,
+      exam.negativeMarks
+    );
 
-    if (answer.selectedOption === question.correctOption) {
-      marksAwarded = question.marks;
-      isCorrect = true;
-    } else if (exam.negativeMarking) {
-      marksAwarded = -exam.negativeMarks;
-    }
+    if (!evaluation.isAnswered) continue;
 
-    totalScore += marksAwarded;
-    answerUpdates.push({ id: answer.id, isCorrect, marksAwarded });
+    totalScore += evaluation.marksAwarded;
+    answerUpdates.push({
+      id: answer.id,
+      isCorrect: evaluation.isCorrect,
+      marksAwarded: evaluation.marksAwarded,
+    });
   }
 
   if (answerUpdates.length > 0) {
@@ -129,42 +281,85 @@ export const getAttemptResult = async (
     throw new ApiError(404, 'Attempt not found');
   }
 
-  if (attempt.organizationId !== organizationId || attempt.studentId !== studentId) {
+  const details = attempt as any;
+
+  if (details.organizationId !== organizationId || details.studentId !== studentId) {
     throw new ApiError(403, 'Unauthorized');
   }
 
-  if (attempt.status === AttemptStatus.IN_PROGRESS) {
+  if (details.status === AttemptStatus.IN_PROGRESS) {
     throw new ApiError(400, 'Exam has not been submitted yet');
   }
 
-  const totalPoints = attempt.exam.questions.reduce((s, q) => s + q.marks, 0);
-  const score = attempt.totalScore ?? 0;
-  const totalQuestionCount = attempt.exam.questions.length;
-  const answeredCount = attempt.answers.length;
-  const correctCount = attempt.answers.filter((a) => a.isCorrect === true).length;
+  const totalPoints = (details.exam.questions as any[]).reduce((s, q) => s + q.marks, 0);
+  const score = details.totalScore ?? 0;
+  const totalQuestionCount = details.exam.questions.length;
+  const answeredCount = (details.answers as any[]).filter((a) =>
+    hasResponse({
+      selectedOption: a.selectedOption,
+      selectedOptions: a.selectedOptions,
+      selectedText: a.selectedText,
+      selectedBoolean: a.selectedBoolean,
+    })
+  ).length;
+  const correctCount = (details.answers as any[]).filter((a) => a.isCorrect === true).length;
   const skippedCount = totalQuestionCount - answeredCount; // never answered
   const wrongCount = answeredCount - correctCount;
   const accuracyPercentage = totalPoints > 0 ? Math.max(0, (score / totalPoints) * 100) : 0;
-  const passingScore = attempt.exam.passingScore ?? 0;
+  const passingScore = details.exam.passingScore ?? 0;
   const passed = accuracyPercentage >= passingScore;
 
-  const questionResults = attempt.answers.map((a) => ({
-    questionId: a.questionId,
-    questionText: a.question.questionText,
-    selectedOptionId: a.selectedOption as string | null,
-    correctOptionId: a.question.correctOption as string,
-    explanation: a.question.explanation ?? null,
-    isCorrect: a.isCorrect ?? false,
-    points: a.marksAwarded ?? 0,
-  }));
+  const questionResults = (details.answers as any[]).map((a) => {
+    const answer = a as any;
+    const optionTextById: Record<CorrectOption, string> = {
+      A: answer.question.optionA ?? '',
+      B: answer.question.optionB ?? '',
+      C: answer.question.optionC ?? '',
+      D: answer.question.optionD ?? '',
+    };
+    const getOptionText = (option: any) => optionTextById[option as CorrectOption] ?? '';
+
+    const selectedOptionText = answer.selectedOption ? getOptionText(answer.selectedOption) : null;
+    const selectedOptionTexts = (answer.selectedOptions as any[])
+      .map((option: any) => getOptionText(option))
+      .filter(Boolean);
+
+    const correctOptionText = answer.question.correctOption
+      ? getOptionText(answer.question.correctOption)
+      : null;
+    const correctOptionTexts = (answer.question.correctOptions as any[])
+      .map((option: any) => getOptionText(option))
+      .filter(Boolean);
+
+    return {
+      questionId: answer.questionId,
+      questionType: answer.question.questionType,
+      questionText: answer.question.questionText,
+      selectedOptionId: answer.selectedOption as string | null,
+      selectedOptionIds: answer.selectedOptions,
+      selectedText: answer.selectedText,
+      selectedBoolean: answer.selectedBoolean,
+      selectedOptionText,
+      selectedOptionTexts,
+      correctOptionId: answer.question.correctOption as string | null,
+      correctOptionIds: answer.question.correctOptions,
+      correctText: answer.question.natAnswer,
+      correctBoolean: answer.question.correctBoolean,
+      correctOptionText,
+      correctOptionTexts,
+      explanation: answer.question.explanation ?? null,
+      isCorrect: answer.isCorrect ?? false,
+      points: answer.marksAwarded ?? 0,
+    };
+  });
 
   return {
-    id: attempt.id,
-    attemptId: attempt.id,
-    examId: attempt.examId,
-    examTitle: attempt.exam.title,
-    userId: attempt.studentId,
-    userName: attempt.student.name,
+    id: details.id,
+    attemptId: details.id,
+    examId: details.examId,
+    examTitle: details.exam.title,
+    userId: details.studentId,
+    userName: details.student.name,
     totalScore: score,
     totalPoints,
     correctCount,
@@ -172,7 +367,7 @@ export const getAttemptResult = async (
     skippedCount,
     accuracyPercentage,
     passed,
-    completedAt: attempt.submittedAt!.toISOString(),
+    completedAt: details.submittedAt!.toISOString(),
     questionResults,
   };
 };

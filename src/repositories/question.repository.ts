@@ -1,14 +1,20 @@
 import prisma from '../prisma/client';
-import { CorrectOption } from '@prisma/client';
+import { CorrectOption, Prisma } from '@prisma/client';
+import { type QuestionType } from '../types/question';
+import { QueryBuilderResult } from '../middleware/queryBuilder';
 
 export const bulkInsertQuestions = (
   questions: {
+    questionType: QuestionType;
     questionText: string;
-    optionA: string;
-    optionB: string;
-    optionC: string;
-    optionD: string;
-    correctOption: CorrectOption;
+    optionA?: string | null;
+    optionB?: string | null;
+    optionC?: string | null;
+    optionD?: string | null;
+    correctOption?: CorrectOption | null;
+    correctOptions?: CorrectOption[];
+    natAnswer?: string;
+    correctBoolean?: boolean;
     explanation?: string;
     marks: number;
     examId?: string;
@@ -16,7 +22,7 @@ export const bulkInsertQuestions = (
   }[]
 ) => {
   return prisma.$transaction(
-    questions.map((q) => prisma.question.create({ data: q }))
+    questions.map((q) => prisma.question.create({ data: q as any }))
   );
 };
 
@@ -26,16 +32,32 @@ export const findQuestionsByExam = (examId: string) => {
 
 export const findAllQuestionsByOrganization = (
   organizationId: string,
-  examId?: string | null
+  examId?: string | null,
+  options?: QueryBuilderResult
 ) => {
-  return prisma.question.findMany({
-    where: {
-      organizationId,
-      ...(examId === 'unassigned' ? { examId: null } : examId ? { examId } : {}),
-    },
+  const where: Prisma.QuestionWhereInput = {
+    organizationId,
+    ...(examId === 'unassigned' ? { examId: null } : examId ? { examId } : {}),
+    ...(options?.where as Prisma.QuestionWhereInput),
+  };
+
+  const findManyArgs: Prisma.QuestionFindManyArgs = {
+    where,
     include: { exam: { select: { id: true, title: true } } },
-    orderBy: { createdAt: 'desc' },
-  });
+    orderBy:
+      options?.orderBy && options.orderBy.length > 0
+        ? (options.orderBy as Prisma.QuestionOrderByWithRelationInput[])
+        : [{ createdAt: 'desc' }],
+    ...(options?.skip !== undefined ? { skip: options.skip } : {}),
+    ...(options?.take !== undefined ? { take: options.take } : {}),
+    ...(options?.select ? { select: options.select as Prisma.QuestionSelect } : {}),
+    ...(options?.include ? { include: options.include as Prisma.QuestionInclude } : {}),
+  };
+
+  return Promise.all([
+    prisma.question.findMany(findManyArgs),
+    prisma.question.count({ where }),
+  ]).then(([data, total]) => ({ data, total }));
 };
 
 export const findQuestionById = (id: string, organizationId: string) => {
@@ -43,36 +65,44 @@ export const findQuestionById = (id: string, organizationId: string) => {
 };
 
 export const createQuestion = (data: {
+  questionType: QuestionType;
   questionText: string;
-  optionA: string;
-  optionB: string;
-  optionC: string;
-  optionD: string;
-  correctOption: CorrectOption;
+  optionA?: string | null;
+  optionB?: string | null;
+  optionC?: string | null;
+  optionD?: string | null;
+  correctOption?: CorrectOption | null;
+  correctOptions?: CorrectOption[];
+  natAnswer?: string;
+  correctBoolean?: boolean;
   explanation?: string;
   marks: number;
   examId?: string;
   organizationId: string;
 }) => {
-  return prisma.question.create({ data });
+  return prisma.question.create({ data: data as any });
 };
 
 export const updateQuestion = (
   id: string,
   organizationId: string,
   data: Partial<{
+    questionType: QuestionType;
     questionText: string;
-    optionA: string;
-    optionB: string;
-    optionC: string;
-    optionD: string;
-    correctOption: CorrectOption;
+    optionA: string | null;
+    optionB: string | null;
+    optionC: string | null;
+    optionD: string | null;
+    correctOption: CorrectOption | null;
+    correctOptions: CorrectOption[];
+    natAnswer: string | null;
+    correctBoolean: boolean | null;
     explanation: string | null;
     marks: number;
     examId: string | null;
   }>
 ) => {
-  return prisma.question.updateMany({ where: { id, organizationId }, data });
+  return prisma.question.updateMany({ where: { id, organizationId }, data: data as any });
 };
 
 export const deleteQuestion = (id: string, organizationId: string) => {

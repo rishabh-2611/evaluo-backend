@@ -1,5 +1,20 @@
 import prisma from '../prisma/client';
-import { Role } from '@prisma/client';
+import { Prisma, Role } from '@prisma/client';
+import { QueryBuilderResult } from '../middleware/queryBuilder';
+
+type UserListResult = {
+  data: Array<{
+    id: string;
+    email: string;
+    name: string;
+    role: Role;
+    organizationId: string | null;
+    organization?: { id: string; name: string } | null;
+    createdAt: Date;
+    updatedAt: Date;
+  }>;
+  total: number;
+};
 
 export const findUserByEmail = (email: string) => {
   return prisma.user.findUnique({ where: { email } });
@@ -27,9 +42,17 @@ export const findOrCreateOrganization = (name: string) => {
   });
 };
 
-export const findUsersByOrganization = (organizationId: string) => {
-  return prisma.user.findMany({
-    where: { organizationId },
+export const findUsersByOrganization = async (
+  organizationId: string,
+  options?: QueryBuilderResult
+): Promise<UserListResult> => {
+  const scopedWhere: Prisma.UserWhereInput = {
+    organizationId,
+    ...(options?.where as Prisma.UserWhereInput),
+  };
+
+  const findManyArgs: Prisma.UserFindManyArgs = {
+    where: scopedWhere,
     select: {
       id: true,
       email: true,
@@ -39,12 +62,31 @@ export const findUsersByOrganization = (organizationId: string) => {
       createdAt: true,
       updatedAt: true,
     },
-    orderBy: { createdAt: 'desc' },
-  });
+    orderBy:
+      options?.orderBy && options.orderBy.length > 0
+        ? (options.orderBy as Prisma.UserOrderByWithRelationInput[])
+        : [{ createdAt: 'desc' }],
+    ...(options?.skip !== undefined ? { skip: options.skip } : {}),
+    ...(options?.take !== undefined ? { take: options.take } : {}),
+    ...(options?.select ? { select: options.select as Prisma.UserSelect } : {}),
+    ...(options?.include ? { include: options.include as Prisma.UserInclude } : {}),
+  };
+
+  const [data, total] = await Promise.all([
+    prisma.user.findMany(findManyArgs),
+    prisma.user.count({ where: scopedWhere }),
+  ]);
+
+  return { data, total } as UserListResult;
 };
 
-export const findAllUsers = () => {
-  return prisma.user.findMany({
+export const findAllUsers = async (options?: QueryBuilderResult): Promise<UserListResult> => {
+  const where: Prisma.UserWhereInput = {
+    ...(options?.where as Prisma.UserWhereInput),
+  };
+
+  const findManyArgs: Prisma.UserFindManyArgs = {
+    where,
     select: {
       id: true,
       email: true,
@@ -55,8 +97,22 @@ export const findAllUsers = () => {
       createdAt: true,
       updatedAt: true,
     },
-    orderBy: { createdAt: 'desc' },
-  });
+    orderBy:
+      options?.orderBy && options.orderBy.length > 0
+        ? (options.orderBy as Prisma.UserOrderByWithRelationInput[])
+        : [{ createdAt: 'desc' }],
+    ...(options?.skip !== undefined ? { skip: options.skip } : {}),
+    ...(options?.take !== undefined ? { take: options.take } : {}),
+    ...(options?.select ? { select: options.select as Prisma.UserSelect } : {}),
+    ...(options?.include ? { include: options.include as Prisma.UserInclude } : {}),
+  };
+
+  const [data, total] = await Promise.all([
+    prisma.user.findMany(findManyArgs),
+    prisma.user.count({ where }),
+  ]);
+
+  return { data, total } as UserListResult;
 };
 
 export const updateUserById = (

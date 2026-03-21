@@ -6,7 +6,9 @@ import * as attemptController from '../controllers/attempt.controller';
 import { authenticate } from '../middleware/auth.middleware';
 import { authorize } from '../middleware/rbac.middleware';
 import { requireOrganizationContext } from '../middleware/org.middleware';
+import { createQueryBuilder } from '../middleware/queryBuilder';
 import { validate } from '../middleware/validate.middleware';
+import { examsQueryValidation } from '../validations/query/exam.query.validation';
 import { createExamSchema, updateExamSchema } from '../schemas/exam.schema';
 import { ApiError } from '../utils/apiError';
 
@@ -29,18 +31,23 @@ router.use(requireOrganizationContext);
 // Static routes MUST be registered before dynamic /:id routes
 router.get('/available', authorize(Role.STUDENT), examController.getAvailableExams);
 
-router.post('/', authorize(Role.EXAMINER), validate(createExamSchema), examController.createExam);
-router.get('/', authorize(Role.EXAMINER, Role.ADMIN), examController.getExams);
+router.post('/', authorize(Role.EXAMINER, Role.ADMIN), validate(createExamSchema), examController.createExam);
+router.get(
+  '/',
+  authorize(Role.EXAMINER, Role.ADMIN),
+  createQueryBuilder(examsQueryValidation),
+  examController.getExams
+);
 
 // Single exam with questions — accessible to all authenticated roles
 router.get('/:id', examController.getExam);
 
-router.patch('/:id', authorize(Role.EXAMINER), validate(updateExamSchema), examController.updateExam);
-router.delete('/:id', authorize(Role.EXAMINER), examController.deleteExam);
-router.patch('/:id/publish', authorize(Role.EXAMINER), examController.publishExam);
+router.patch('/:id', authorize(Role.EXAMINER, Role.ADMIN), validate(updateExamSchema), examController.updateExam);
+router.delete('/:id', authorize(Role.EXAMINER, Role.ADMIN), examController.deleteExam);
+router.patch('/:id/publish', authorize(Role.EXAMINER, Role.ADMIN), examController.publishExam);
 router.post(
   '/:id/upload-csv',
-  authorize(Role.EXAMINER),
+  authorize(Role.EXAMINER, Role.ADMIN),
   upload.single('file'),
   examController.uploadCSV
 );

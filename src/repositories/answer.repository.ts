@@ -4,8 +4,18 @@ import { CorrectOption } from '@prisma/client';
 export const upsertAnswer = (data: {
   attemptId: string;
   questionId: string;
-  selectedOption: CorrectOption;
+  selectedOption?: CorrectOption | null;
+  selectedOptions?: CorrectOption[];
+  selectedText?: string | null;
+  selectedBoolean?: boolean | null;
 }) => {
+  const normalized = {
+    selectedOption: data.selectedOption ?? null,
+    selectedOptions: data.selectedOptions ?? [],
+    selectedText: data.selectedText ?? null,
+    selectedBoolean: data.selectedBoolean ?? null,
+  };
+
   return prisma.answer.upsert({
     where: {
       attemptId_questionId: {
@@ -13,8 +23,12 @@ export const upsertAnswer = (data: {
         questionId: data.questionId,
       },
     },
-    update: { selectedOption: data.selectedOption },
-    create: data,
+    update: normalized,
+    create: {
+      attemptId: data.attemptId,
+      questionId: data.questionId,
+      ...normalized,
+    },
   });
 };
 

@@ -1,15 +1,35 @@
 import prisma from '../prisma/client';
-import { Role } from '@prisma/client';
+import { Prisma, Role } from '@prisma/client';
+import { QueryBuilderResult } from '../middleware/queryBuilder';
 
-export const findAllOrganizations = () => {
-  return prisma.organization.findMany({
+export const findAllOrganizations = async (options?: QueryBuilderResult) => {
+  const where: Prisma.OrganizationWhereInput = {
+    ...(options?.where as Prisma.OrganizationWhereInput),
+  };
+
+  const findManyArgs: Prisma.OrganizationFindManyArgs = {
+    where,
     include: {
       _count: {
         select: { users: true, exams: true },
       },
     },
-    orderBy: { createdAt: 'desc' },
-  });
+    orderBy:
+      options?.orderBy && options.orderBy.length > 0
+        ? (options.orderBy as Prisma.OrganizationOrderByWithRelationInput[])
+        : [{ createdAt: 'desc' }],
+    ...(options?.skip !== undefined ? { skip: options.skip } : {}),
+    ...(options?.take !== undefined ? { take: options.take } : {}),
+    ...(options?.select ? { select: options.select as Prisma.OrganizationSelect } : {}),
+    ...(options?.include ? { include: options.include as Prisma.OrganizationInclude } : {}),
+  };
+
+  const [data, total] = await Promise.all([
+    prisma.organization.findMany(findManyArgs),
+    prisma.organization.count({ where }),
+  ]);
+
+  return { data, total };
 };
 
 export const findOrganizationById = (id: string) => {

@@ -1,8 +1,36 @@
 import { ApiError } from '../utils/apiError';
 import * as examRepository from '../repositories/exam.repository';
 import * as attemptRepository from '../repositories/attempt.repository';
-import { AttemptStatus, ExamStatus } from '@prisma/client';
+import { AttemptStatus, CorrectOption, ExamStatus } from '@prisma/client';
 import { CreateExamInput } from '../schemas/exam.schema';
+import { QUESTION_TYPES } from '../types/question';
+import { QueryBuilderResult, buildPagination } from '../middleware/queryBuilder';
+
+const optionTextMap = (question: {
+  optionA: string | null;
+  optionB: string | null;
+  optionC: string | null;
+  optionD: string | null;
+}) => ({
+  A: question.optionA ?? '',
+  B: question.optionB ?? '',
+  C: question.optionC ?? '',
+  D: question.optionD ?? '',
+});
+
+const hasResponse = (answer: {
+  selectedOption: CorrectOption | null;
+  selectedOptions: CorrectOption[];
+  selectedText: string | null;
+  selectedBoolean: boolean | null;
+}) => {
+  return (
+    !!answer.selectedOption ||
+    answer.selectedOptions.length > 0 ||
+    !!answer.selectedText ||
+    answer.selectedBoolean !== null
+  );
+};
 
 /** Helper: map raw DB exam + questions to the shape the frontend expects. */
 function mapExam(exam: {
@@ -20,9 +48,10 @@ function mapExam(exam: {
   creatorId: string;
   createdAt: Date;
   updatedAt: Date;
-  questions: { marks: number }[];
+  questions?: { marks: number }[];
 }) {
-  const totalPoints = exam.questions.reduce((s, q) => s + q.marks, 0);
+  const questions = exam.questions ?? [];
+  const totalPoints = questions.reduce((s, q) => s + q.marks, 0);
   return {
     id: exam.id,
     title: exam.title,
@@ -36,7 +65,7 @@ function mapExam(exam: {
     negativeMarks: exam.negativeMarks,
     organizationId: exam.organizationId,
     createdBy: exam.creatorId,
-    totalQuestions: exam.questions.length,
+    totalQuestions: questions.length,
     totalPoints,
     createdAt: exam.createdAt,
     updatedAt: exam.updatedAt,
@@ -57,9 +86,18 @@ export const createExam = (
   });
 };
 
-export const getExams = async (organizationId: string) => {
-  const exams = await examRepository.findExamsByOrganization(organizationId);
-  return exams.map(mapExam);
+export const getExams = async (organizationId: string, queryOptions?: QueryBuilderResult) => {
+  const result = await examRepository.findExamsByOrganization(organizationId, queryOptions);
+  return {
+    data: result.data.map(mapExam),
+    pagination: buildPagination(result.total, queryOptions ?? {
+      where: {},
+      orderBy: [],
+      page: 1,
+      pageSize: result.data.length,
+      usedPagination: false,
+    }),
+  };
 };
 
 export const getAvailableExams = async (organizationId: string) => {
@@ -74,16 +112,25 @@ export const getExam = async (examId: string, organizationId: string) => {
     throw new ApiError(404, 'Exam not found');
   }
 
-  const questions = exam.questions.map((q, i) => ({
+  const examDetails = exam as any;
+
+  const questions = (examDetails.questions as any[]).map((q, i) => ({
+    questionType: q.questionType,
     id: q.id,
     text: q.questionText,
-    options: [
-      { id: 'A', text: q.optionA },
-      { id: 'B', text: q.optionB },
-      { id: 'C', text: q.optionC },
-      { id: 'D', text: q.optionD },
-    ],
-    correctOptionId: q.correctOption as string,
+    options:
+      q.questionType === QUESTION_TYPES.NAT
+        ? []
+        : [
+            { id: 'A', text: q.optionA ?? '' },
+            { id: 'B', text: q.optionB ?? '' },
+        ...(q.questionType === QUESTION_TYPES.TRUE_FALSE ? [] : [{ id: 'C', text: q.optionC ?? '' }]),
+        ...(q.questionType === QUESTION_TYPES.TRUE_FALSE ? [] : [{ id: 'D', text: q.optionD ?? '' }]),
+          ],
+    correctOptionId: q.correctOption as string | null,
+    correctOptionIds: q.correctOptions,
+    correctText: q.natAnswer,
+    correctBoolean: q.correctBoolean,
     explanation: q.explanation ?? null,
     points: q.marks,
     order: i + 1,
@@ -92,22 +139,22 @@ export const getExam = async (examId: string, organizationId: string) => {
   const totalPoints = questions.reduce((s, q) => s + q.points, 0);
 
   return {
-    id: exam.id,
-    title: exam.title,
-    description: exam.description ?? '',
-    status: exam.status,
-    startTime: exam.startTime,
-    endTime: exam.endTime,
-    durationMinutes: exam.durationMinutes ?? 0,
-    passingScore: exam.passingScore ?? 0,
-    negativeMarking: exam.negativeMarking,
-    negativeMarks: exam.negativeMarks,
-    organizationId: exam.organizationId,
-    createdBy: exam.creatorId,
+    id: examDetails.id,
+    title: examDetails.title,
+    description: examDetails.description ?? '',
+    status: examDetails.status,
+    startTime: examDetails.startTime,
+    endTime: examDetails.endTime,
+    durationMinutes: examDetails.durationMinutes ?? 0,
+    passingScore: examDetails.passingScore ?? 0,
+    negativeMarking: examDetails.negativeMarking,
+    negativeMarks: examDetails.negativeMarks,
+    organizationId: examDetails.organizationId,
+    createdBy: examDetails.creatorId,
     totalQuestions: questions.length,
     totalPoints,
-    createdAt: exam.createdAt,
-    updatedAt: exam.updatedAt,
+    createdAt: examDetails.createdAt,
+    updatedAt: examDetails.updatedAt,
     questions,
   };
 };
@@ -165,7 +212,9 @@ export const getExamResults = async (examId: string, organizationId: string) => 
     throw new ApiError(404, 'Exam not found');
   }
 
-  const totalPoints = exam.questions.reduce((s, q) => s + q.marks, 0);
+  const examDetails = exam as any;
+
+  const totalPoints = (examDetails.questions as any[]).reduce((s, q) => s + q.marks, 0);
   const attempts = await attemptRepository.findAttemptsByExam(examId, organizationId);
 
   return attempts
@@ -173,29 +222,53 @@ export const getExamResults = async (examId: string, organizationId: string) => 
     .map((a) => {
       const score = a.totalScore ?? 0;
       const correctCount = a.answers.filter((ans) => ans.isCorrect === true).length;
-      const skippedCount = a.answers.filter((ans) => !ans.selectedOption).length;
-      const wrongCount = a.answers.length - correctCount - skippedCount;
+      const answeredCount = a.answers.filter((ans) =>
+        hasResponse({
+          selectedOption: ans.selectedOption,
+          selectedOptions: ans.selectedOptions,
+          selectedText: ans.selectedText,
+          selectedBoolean: ans.selectedBoolean,
+        })
+      ).length;
+      const skippedCount = examDetails.questions.length - answeredCount;
+      const wrongCount = answeredCount - correctCount;
       const accuracyPercentage =
         totalPoints > 0 ? Math.max(0, (score / totalPoints) * 100) : 0;
       const passed =
-        exam.passingScore != null ? accuracyPercentage >= exam.passingScore : false;
+        examDetails.passingScore != null ? accuracyPercentage >= examDetails.passingScore : false;
 
       const questionResults = a.answers.map((ans) => {
-        const q = ans.question;
-        const opts: Record<string, string> = {
-          A: q.optionA,
-          B: q.optionB,
-          C: q.optionC,
-          D: q.optionD,
-        };
+        const answer = ans as any;
+        const q = answer.question as any;
+        const opts = optionTextMap(q);
+        const getOptionText = (option: any) => opts[option as CorrectOption] ?? '';
+
+        const selectedOptionText = answer.selectedOption ? getOptionText(answer.selectedOption) : null;
+        const selectedOptionsText = (answer.selectedOptions as any[])
+          .map((option: any) => getOptionText(option))
+          .filter(Boolean);
+        const correctOptionText = q.correctOption ? getOptionText(q.correctOption) : undefined;
+        const correctOptionsText = (q.correctOptions as any[])
+          .map((option: any) => getOptionText(option))
+          .filter(Boolean);
+
         return {
           questionId: q.id,
+          questionType: q.questionType,
           questionText: q.questionText,
-          selectedOptionId: ans.selectedOption ?? null,
-          selectedOptionText: ans.selectedOption ? opts[ans.selectedOption] : null,
-          correctOptionId: q.correctOption as string,
-          correctOptionText: opts[q.correctOption as string],
-          isCorrect: ans.isCorrect ?? false,
+          selectedOptionId: answer.selectedOption ?? null,
+          selectedOptionIds: answer.selectedOptions,
+          selectedText: answer.selectedText,
+          selectedBoolean: answer.selectedBoolean,
+          selectedOptionText,
+          selectedOptionTexts: selectedOptionsText,
+          correctOptionId: q.correctOption as string | null,
+          correctOptionIds: q.correctOptions,
+          correctText: q.natAnswer,
+          correctBoolean: q.correctBoolean,
+          correctOptionText,
+          correctOptionTexts: correctOptionsText,
+          isCorrect: answer.isCorrect ?? false,
           points: q.marks,
         };
       });
@@ -204,7 +277,7 @@ export const getExamResults = async (examId: string, organizationId: string) => 
         id: a.id,
         attemptId: a.id,
         examId: a.examId,
-        examTitle: exam.title,
+        examTitle: examDetails.title,
         userId: a.studentId,
         userName: a.student.name,
         totalScore: score,

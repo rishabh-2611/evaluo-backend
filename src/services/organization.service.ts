@@ -2,6 +2,7 @@ import { ApiError } from '../utils/apiError';
 import * as organizationRepository from '../repositories/organization.repository';
 import * as userRepository from '../repositories/user.repository';
 import { CreateOrganizationInput, UpdateOrganizationInput } from '../schemas/organization.schema';
+import { QueryBuilderResult, buildPagination } from '../middleware/queryBuilder';
 
 // ── Mappers ──────────────────────────────────────────────────────────────────
 
@@ -15,7 +16,7 @@ function mapOrganization(org: {
   contactNumber: string | null;
   createdAt: Date;
   updatedAt: Date;
-  _count: { users: number; exams: number };
+  _count?: { users: number; exams: number };
 }) {
   return {
     id: org.id,
@@ -25,8 +26,8 @@ function mapOrganization(org: {
     contactEmail: org.contactEmail,
     address: org.address,
     contactNumber: org.contactNumber,
-    userCount: org._count.users,
-    examCount: org._count.exams,
+    userCount: org._count?.users ?? 0,
+    examCount: org._count?.exams ?? 0,
     createdAt: org.createdAt,
     updatedAt: org.updatedAt,
   };
@@ -34,9 +35,18 @@ function mapOrganization(org: {
 
 // ── Service methods ──────────────────────────────────────────────────────────
 
-export const listOrganizations = async () => {
-  const orgs = await organizationRepository.findAllOrganizations();
-  return orgs.map(mapOrganization);
+export const listOrganizations = async (queryOptions?: QueryBuilderResult) => {
+  const result = await organizationRepository.findAllOrganizations(queryOptions);
+  return {
+    data: result.data.map(mapOrganization),
+    pagination: buildPagination(result.total, queryOptions ?? {
+      where: {},
+      orderBy: [],
+      page: 1,
+      pageSize: result.data.length,
+      usedPagination: false,
+    }),
+  };
 };
 
 export const getOrganization = async (id: string) => {
@@ -94,14 +104,37 @@ export const deleteOrganization = async (id: string) => {
   await organizationRepository.deleteOrganization(id);
 };
 
-export const listOrganizationUsers = async (organizationId: string) => {
+export const listOrganizationUsers = async (
+  organizationId: string,
+  queryOptions?: QueryBuilderResult
+) => {
   const org = await organizationRepository.findOrganizationById(organizationId);
   if (!org) throw new ApiError(404, 'Organization not found');
-  return userRepository.findUsersByOrganization(organizationId);
+  const result = await userRepository.findUsersByOrganization(organizationId, queryOptions);
+  return {
+    data: result.data,
+    pagination: buildPagination(result.total, queryOptions ?? {
+      where: {},
+      orderBy: [],
+      page: 1,
+      pageSize: result.data.length,
+      usedPagination: false,
+    }),
+  };
 };
 
-export const listAllUsers = () => {
-  return userRepository.findAllUsers();
+export const listAllUsers = async (queryOptions?: QueryBuilderResult) => {
+  const result = await userRepository.findAllUsers(queryOptions);
+  return {
+    data: result.data,
+    pagination: buildPagination(result.total, queryOptions ?? {
+      where: {},
+      orderBy: [],
+      page: 1,
+      pageSize: result.data.length,
+      usedPagination: false,
+    }),
+  };
 };
 
 export const getPlatformMetrics = async () => {

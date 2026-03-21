@@ -13,6 +13,8 @@ const envSchema = z.object({
   CORS_ORIGIN: z.string().default('http://localhost:3000'),
   SUPER_ADMIN_SECRET: z.string().min(16, 'SUPER_ADMIN_SECRET must be at least 16 characters').optional(),
   BREVO_API_KEY: z.string().optional(),
+  GROQ_API_KEY: z.string().optional(),
+  AI_MODEL: z.string().optional(),
   APP_URL: z.string().default('http://localhost:3000'),
 });
 

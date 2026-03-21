@@ -19,8 +19,8 @@ export const createInvite = asyncHandler(async (req: AuthenticatedRequest, res: 
 
 export const listInvites = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
   const organizationId = requireOrganizationId(req);
-  const invites = await inviteService.listInvites(organizationId);
-  res.status(200).json({ success: true, data: invites });
+  const result = await inviteService.listInvites(organizationId, req.queryBuilder);
+  res.status(200).json({ success: true, data: result.data, pagination: result.pagination });
 });
 
 export const revokeInvite = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {

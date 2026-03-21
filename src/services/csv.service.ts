@@ -3,6 +3,7 @@ import { ApiError } from '../utils/apiError';
 import * as examRepository from '../repositories/exam.repository';
 import * as questionRepository from '../repositories/question.repository';
 import { ExamStatus } from '@prisma/client';
+import { QUESTION_TYPES, type QuestionType } from '../types/question';
 
 interface CsvParseResult {
   totalInserted: number;
@@ -50,12 +51,14 @@ export const processCSV = async (
   }
 
   const validQuestions: {
+    questionType: QuestionType;
     questionText: string;
-    optionA: string;
-    optionB: string;
-    optionC: string;
-    optionD: string;
-    correctOption: CorrectOption;
+    optionA?: string | null;
+    optionB?: string | null;
+    optionC?: string | null;
+    optionD?: string | null;
+    correctOption?: CorrectOption | null;
+    correctOptions?: CorrectOption[];
     explanation?: string;
     marks: number;
     examId: string;
@@ -104,12 +107,14 @@ export const processCSV = async (
     }
 
     validQuestions.push({
+      questionType: QUESTION_TYPES.MCQ,
       questionText: row['question_text'],
       optionA: row['option_a'],
       optionB: row['option_b'],
       optionC: row['option_c'],
       optionD: row['option_d'],
       correctOption: correctOption as CorrectOption,
+      correctOptions: [],
       explanation: row['explanation'] || undefined,
       marks,
       examId,

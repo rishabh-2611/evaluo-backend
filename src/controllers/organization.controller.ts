@@ -9,9 +9,9 @@ export const getPlatformMetrics = asyncHandler(async (_req: AuthenticatedRequest
   res.status(200).json({ success: true, data: metrics });
 });
 
-export const listOrganizations = asyncHandler(async (_req: AuthenticatedRequest, res: Response) => {
-  const orgs = await organizationService.listOrganizations();
-  res.status(200).json({ success: true, data: orgs });
+export const listOrganizations = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+  const result = await organizationService.listOrganizations(req.queryBuilder);
+  res.status(200).json({ success: true, data: result.data, pagination: result.pagination });
 });
 
 export const getOrganization = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
@@ -35,20 +35,20 @@ export const deleteOrganization = asyncHandler(async (req: AuthenticatedRequest,
 });
 
 export const listOrganizationUsers = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
-  const users = await organizationService.listOrganizationUsers(req.params.id);
-  res.status(200).json({ success: true, data: users });
+  const result = await organizationService.listOrganizationUsers(req.params.id, req.queryBuilder);
+  res.status(200).json({ success: true, data: result.data, pagination: result.pagination });
 });
 
-export const listAllUsers = asyncHandler(async (_req: AuthenticatedRequest, res: Response) => {
-  const users = await organizationService.listAllUsers();
-  res.status(200).json({ success: true, data: users });
+export const listAllUsers = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+  const result = await organizationService.listAllUsers(req.queryBuilder);
+  res.status(200).json({ success: true, data: result.data, pagination: result.pagination });
 });
 
 // ── Org-scoped invite management (SUPER_ADMIN) ───────────────────────────────
 
 export const listOrgInvites = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
-  const invites = await inviteService.listInvites(req.params.id);
-  res.status(200).json({ success: true, data: invites });
+  const result = await inviteService.listInvites(req.params.id, req.queryBuilder);
+  res.status(200).json({ success: true, data: result.data, pagination: result.pagination });
 });
 
 export const createOrgInvite = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {

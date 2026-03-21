@@ -14,8 +14,8 @@ export const createExam = asyncHandler(async (req: AuthenticatedRequest, res: Re
 
 export const getExams = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
   const { organizationId } = req.user!;
-  const exams = await examService.getExams(organizationId!);
-  res.status(200).json({ success: true, data: exams });
+  const result = await examService.getExams(organizationId!, req.queryBuilder);
+  res.status(200).json({ success: true, data: result.data, pagination: result.pagination });
 });
 
 /** GET /exams/:id — returns the exam with questions; strips correct answers for students. */
@@ -27,7 +27,14 @@ export const getExam = asyncHandler(async (req: AuthenticatedRequest, res: Respo
   if (role === Role.STUDENT) {
     const sanitized = {
       ...exam,
-      questions: exam.questions.map(({ correctOptionId: _co, ...rest }) => rest),
+      questions: exam.questions.map((question: Record<string, unknown>) => {
+        const sanitizedQuestion = { ...question } as Record<string, unknown>;
+        delete sanitizedQuestion.correctOptionId;
+        delete sanitizedQuestion.correctOptionIds;
+        delete sanitizedQuestion.correctBoolean;
+        delete sanitizedQuestion.correctText;
+        return sanitizedQuestion;
+      }),
     };
     return res.status(200).json({ success: true, data: sanitized });
   }

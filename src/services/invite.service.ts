@@ -3,6 +3,7 @@ import { ApiError } from '../utils/apiError';
 import * as inviteRepository from '../repositories/invite.repository';
 import * as userRepository from '../repositories/user.repository';
 import { sendInviteEmail } from './email.service';
+import { QueryBuilderResult, buildPagination } from '../middleware/queryBuilder';
 
 const INVITE_EXPIRY_DAYS = 7;
 
@@ -75,15 +76,27 @@ export const createInvite = async (
   return mapInvite(invite);
 };
 
-export const listInvites = async (organizationId: string) => {
-  const invites = await inviteRepository.findInvitesByOrganization(organizationId);
-  return invites.map(mapInvite);
+export const listInvites = async (
+  organizationId: string,
+  queryOptions?: QueryBuilderResult
+) => {
+  const result = await inviteRepository.findInvitesByOrganization(organizationId, queryOptions);
+  return {
+    data: result.data.map(mapInvite),
+    pagination: buildPagination(result.total, queryOptions ?? {
+      where: {},
+      orderBy: [],
+      page: 1,
+      pageSize: result.data.length,
+      usedPagination: false,
+    }),
+  };
 };
 
 export const revokeInvite = async (inviteId: string, organizationId: string) => {
   // Re-fetch to scope by org
   const invites = await inviteRepository.findInvitesByOrganization(organizationId);
-  const invite = invites.find((i) => i.id === inviteId);
+  const invite = invites.data.find((i) => i.id === inviteId);
   if (!invite) throw new ApiError(404, 'Invite not found');
   if (invite.status !== InviteStatus.PENDING) {
     throw new ApiError(400, 'Only pending invites can be revoked');

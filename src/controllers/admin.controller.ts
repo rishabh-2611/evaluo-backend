@@ -18,8 +18,8 @@ function requireOrganizationId(req: AuthenticatedRequest): string {
 
 export const listUsers = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
   const organizationId = requireOrganizationId(req);
-  const users = await adminService.listUsers(organizationId);
-  res.status(200).json({ success: true, data: users });
+  const result = await adminService.listUsers(organizationId, req.queryBuilder);
+  res.status(200).json({ success: true, data: result.data, pagination: result.pagination });
 });
 
 export const updateUser = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {

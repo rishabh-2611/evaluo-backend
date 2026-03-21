@@ -3,9 +3,20 @@ import * as userRepository from '../repositories/user.repository';
 import * as organizationRepository from '../repositories/organization.repository';
 import { UpdateUserInput } from '../schemas/admin.schema';
 import { UpdateOwnOrganizationInput } from '../schemas/organization.schema';
+import { QueryBuilderResult, buildPagination } from '../middleware/queryBuilder';
 
-export const listUsers = (organizationId: string) => {
-  return userRepository.findUsersByOrganization(organizationId);
+export const listUsers = async (organizationId: string, queryOptions?: QueryBuilderResult) => {
+  const result = await userRepository.findUsersByOrganization(organizationId, queryOptions);
+  return {
+    data: result.data,
+    pagination: buildPagination(result.total, queryOptions ?? {
+      where: {},
+      orderBy: [],
+      page: 1,
+      pageSize: result.data.length,
+      usedPagination: false,
+    }),
+  };
 };
 
 export const updateUser = async (
