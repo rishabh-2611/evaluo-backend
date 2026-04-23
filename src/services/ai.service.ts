@@ -112,6 +112,83 @@ const buildRepairPrompt = (input: GenerateQuestionsRequest, rawOutput: string): 
   ].join('\n');
 };
 
+const buildTopUpPrompt = (
+  input: GenerateQuestionsRequest,
+  missingCount: number,
+  existingQuestionTexts: string[]
+): string => {
+  return [
+    'Generate additional assessment questions for exam creation.',
+    `Topic (use exactly as intent): ${JSON.stringify(input.topic)}`,
+    `Difficulty: ${input.difficulty}`,
+    `Count: ${missingCount}`,
+    `Allowed question types: ${input.questionTypes.join(', ')}`,
+    '',
+    'Avoid overlap with existing questions (do not repeat or paraphrase these):',
+    JSON.stringify(existingQuestionTexts),
+    '',
+    'Output requirements:',
+    '1) Return ONLY valid JSON (no markdown, no prose).',
+    '2) The response must be a JSON object with a top-level "questions" array.',
+    '3) The "questions" array must contain exactly the requested count.',
+    '4) Schema for each item (include all keys exactly as listed):',
+    '{',
+    '  "questionType": "MCQ | MSQ | TRUE_FALSE | NAT",',
+    '  "questionText": "string",',
+    '  "optionA": "string | null",',
+    '  "optionB": "string | null",',
+    '  "optionC": "string | null",',
+    '  "optionD": "string | null",',
+    '  "correctOption": "A | B | C | D | null",',
+    '  "correctOptions": ["A", "C"],',
+    '  "correctBoolean": true,',
+    '  "natAnswer": "string",',
+    '  "explanation": "string",',
+    '  "marks": 1',
+    '}',
+  ].join('\n');
+};
+
+const dedupeQuestionsByText = (questions: AiGeneratedQuestion[]): AiGeneratedQuestion[] => {
+  const seenQuestionTexts = new Set<string>();
+
+  return questions.filter((question) => {
+    const normalizedText = question.questionText.trim().toLowerCase();
+    if (!normalizedText) {
+      return true;
+    }
+
+    if (seenQuestionTexts.has(normalizedText)) {
+      return false;
+    }
+
+    seenQuestionTexts.add(normalizedText);
+    return true;
+  });
+};
+
+const completeQuestionsWithTopUp = async (
+  initialQuestions: AiGeneratedQuestion[],
+  input: GenerateQuestionsRequest
+): Promise<AiGeneratedQuestion[]> => {
+  const uniqueQuestions = dedupeQuestionsByText(initialQuestions);
+  if (uniqueQuestions.length >= input.count) {
+    return initialQuestions;
+  }
+
+  const missingCount = input.count - uniqueQuestions.length;
+  const existingQuestionTexts = uniqueQuestions
+    .map((question) => question.questionText.trim())
+    .filter((questionText) => Boolean(questionText));
+
+  const topUpResponse = await requestGroqCompletion(
+    buildTopUpPrompt(input, missingCount, existingQuestionTexts)
+  );
+  const topUpQuestions = parseAIQuestions(topUpResponse);
+
+  return [...initialQuestions, ...topUpQuestions];
+};
+
 const extractJSONArray = (content: string): string => {
   const trimmed = content.trim();
 
@@ -209,16 +286,27 @@ export const validateGeneratedQuestions = (
   questions: AiGeneratedQuestion[],
   input: GenerateQuestionsRequest
 ): NormalizedQuestionPayload[] => {
-  if (questions.length !== input.count) {
+  if (questions.length < input.count) {
     throw new ApiError(
       502,
-      `AI returned ${questions.length} questions, expected ${input.count}`
+      `AI returned ${questions.length} questions, expected at least ${input.count}`
     );
   }
 
-  const seen = new Set<string>();
+  // Some models occasionally over-generate or repeat similar prompts.
+  // Keep first occurrence of each normalized question text.
+  const dedupedQuestions = dedupeQuestionsByText(questions);
 
-  return questions.map((question, index) => {
+  if (dedupedQuestions.length < input.count) {
+    throw new ApiError(
+      502,
+      `AI returned ${dedupedQuestions.length} unique questions, expected at least ${input.count}`
+    );
+  }
+
+  const questionsToValidate = dedupedQuestions.slice(0, input.count);
+
+  return questionsToValidate.map((question, index) => {
     if (!input.questionTypes.includes(question.questionType)) {
       throw new ApiError(502, `Question ${index + 1} has unsupported questionType`);
     }
@@ -227,12 +315,6 @@ export const validateGeneratedQuestions = (
     if (!questionText) {
       throw new ApiError(502, `Question ${index + 1} is missing questionText`);
     }
-
-    const dedupeKey = questionText.toLowerCase();
-    if (seen.has(dedupeKey)) {
-      throw new ApiError(502, `AI returned duplicate question text at item ${index + 1}`);
-    }
-    seen.add(dedupeKey);
 
     const explanation = question.explanation.trim();
     if (!explanation) {
@@ -312,7 +394,8 @@ export const generateQuestions = async (
   try {
     rawFirstResponse = await requestGroqCompletion(buildPrompt(input));
     const parsedQuestions = parseAIQuestions(rawFirstResponse);
-    return validateGeneratedQuestions(parsedQuestions, input);
+    const completedQuestions = await completeQuestionsWithTopUp(parsedQuestions, input);
+    return validateGeneratedQuestions(completedQuestions, input);
   } catch (error) {
     if (error instanceof ApiError) {
       throw error;
@@ -323,7 +406,8 @@ export const generateQuestions = async (
         buildRepairPrompt(input, rawFirstResponse)
       );
       const repairedQuestions = parseAIQuestions(repairedResponse);
-      return validateGeneratedQuestions(repairedQuestions, input);
+      const completedQuestions = await completeQuestionsWithTopUp(repairedQuestions, input);
+      return validateGeneratedQuestions(completedQuestions, input);
     } catch (retryError) {
       if (retryError instanceof ApiError) {
         throw retryError;
